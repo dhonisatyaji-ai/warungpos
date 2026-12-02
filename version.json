@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.70",
-  "tanggal": "2026-09-10",
-  "catatan": "Keranjang 2 kolom: kasir+pelanggan kiri, invoice+tanggal kanan."
+  "version": "2026.09.06.71",
+  "tanggal": "2026-09-11",
+  "catatan": "Telegram bot input produk: nama, barcode, satuan, kategori, supplier, harga beli, harga jual, qty."
 }
