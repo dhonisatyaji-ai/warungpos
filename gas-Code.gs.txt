@@ -125,6 +125,10 @@ function doPost(e) {
     params = {};
   }
   Object.assign(params, parseParams_(e));
+  if (params && params.update_id && (params.message || params.edited_message || params.callback_query)) {
+    try { telegramHandleUpdate_(params); } catch (err) {}
+    return ContentService.createTextOutput('OK');
+  }
   return respond_(handle_(params), e);
 }
 
@@ -216,6 +220,9 @@ function handle_(p) {
       case 'opname': return opname_(payload);
       case 'getOpname': return ok_(listTrans_('Opname', payload || {}));
       case 'getOpnameDetail': return ok_(detailTrans_('Opname', 'OpnameItem', 'opname_id', payload.id));
+      case 'telegramSetup': return telegramSetup_(payload);
+      case 'telegramStatus': return telegramStatus_(payload);
+      case 'telegramStop': return telegramStop_(payload);
       default: return fail_('Aksi tidak dikenal: ' + action);
     }
   } catch (err) {
@@ -1139,4 +1146,425 @@ function menuPetunjuk() {
     '3. Who has access: Anyone\n' +
     '4. Salin URL Web App ke frontend Blogger (CONFIG.GAS_URL)'
   );
+}
+
+
+/* ===================== TELEGRAM INPUT PRODUK ===================== */
+
+var TG_STEPS_ = [
+  { key: 'nama', q: '1️⃣ Nama produk?' },
+  { key: 'barcode', q: '2️⃣ Barcode?\nKirim - jika tidak ada.' },
+  { key: 'satuan', q: '3️⃣ Satuan?\nContoh: pcs, kg, liter, bungkus' },
+  { key: 'kategori', q: '4️⃣ Kategori?\nKetik nomor atau nama. Nama baru = kategori baru.' },
+  { key: 'supplier', q: '5️⃣ Supplier?\nKetik nomor atau nama. Nama baru = supplier baru.' },
+  { key: 'harga_beli', q: '6️⃣ Harga beli?\nAngka saja, contoh 12000' },
+  { key: 'harga_jual', q: '7️⃣ Harga jual?\nAngka saja, contoh 15000' },
+  { key: 'qty', q: '8️⃣ Tambah qty stok?\nKirim 0 jika belum ada stok.' }
+];
+
+var TG_WARNA_ = ['#0ea5e9','#f59e0b','#64748b','#22c55e','#ec4899','#8b5cf6','#ef4444','#14b8a6','#f97316','#6366f1','#84cc16','#06b6d4'];
+
+function tgProp_(k, v) {
+  const p = PropertiesService.getScriptProperties();
+  if (arguments.length > 1) {
+    if (v == null || v === '') p.deleteProperty(k);
+    else p.setProperty(k, String(v));
+    return v;
+  }
+  return p.getProperty(k) || '';
+}
+
+function telegramSetup_(p) {
+  p = p || {};
+  const token = String(p.token || p.telegram_token || '').trim();
+  if (!token) return fail_('Token bot Telegram wajib');
+  tgProp_('TELEGRAM_TOKEN', token);
+  tgProp_('TELEGRAM_ALLOW', String(p.allow || p.telegram_allow || '').trim());
+  if (p.sb_url) tgProp_('SB_URL', String(p.sb_url).trim().replace(/\/$/, ''));
+  if (p.sb_key) tgProp_('SB_KEY', String(p.sb_key).trim());
+  const me = tgApi_('getMe', {});
+  if (!me || !me.ok || !me.result) return fail_((me && me.description) || 'Token bot tidak valid');
+  const hook = ScriptApp.getService().getUrl();
+  const sw = tgApi_('setWebhook', { url: hook, allowed_updates: ['message'] });
+  if (!sw || !sw.ok) return fail_((sw && sw.description) || 'Gagal pasang webhook. Deploy Web App: Anyone');
+  tgProp_('TELEGRAM_BOT', me.result.username || '');
+  return ok_({
+    bot: me.result.username,
+    nama: me.result.first_name,
+    webhook: hook,
+    supabase: !!(tgProp_('SB_URL') && tgProp_('SB_KEY'))
+  });
+}
+
+function telegramStatus_(p) {
+  const token = tgProp_('TELEGRAM_TOKEN');
+  if (!token) return ok_({ connected: false });
+  const me = tgApi_('getMe', {});
+  const wh = tgApi_('getWebhookInfo', {});
+  return ok_({
+    connected: !!(me && me.ok),
+    bot: me && me.result && me.result.username,
+    webhook: wh && wh.result && wh.result.url,
+    pending: wh && wh.result && wh.result.pending_update_count
+  });
+}
+
+function telegramStop_(p) {
+  try { tgApi_('deleteWebhook', { drop_pending_updates: false }); } catch (e) {}
+  tgProp_('TELEGRAM_TOKEN', '');
+  tgProp_('TELEGRAM_BOT', '');
+  return ok_({ connected: false });
+}
+
+function tgApi_(method, body) {
+  const token = tgProp_('TELEGRAM_TOKEN');
+  if (!token) return { ok: false, description: 'Token kosong' };
+  const r = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/' + method, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(body || {}),
+    muteHttpExceptions: true
+  });
+  try { return JSON.parse(r.getContentText() || '{}'); } catch (e) { return { ok: false }; }
+}
+
+function tgSend_(chatId, text, extra) {
+  const body = Object.assign({ chat_id: chatId, text: String(text || '').slice(0, 3900) }, extra || {});
+  tgApi_('sendMessage', body);
+}
+
+function telegramHandleUpdate_(upd) {
+  const cache = CacheService.getScriptCache();
+  const uid = String(upd.update_id || '');
+  if (uid && cache.get('tg_upd_' + uid)) return;
+  if (uid) cache.put('tg_upd_' + uid, '1', 3600);
+  const msg = upd.message || upd.edited_message;
+  if (!msg) return;
+  const chatId = msg.chat && msg.chat.id;
+  if (!chatId) return;
+  if (!tgProp_('TELEGRAM_TOKEN')) return;
+  const from = msg.from || {};
+  if (!tgAllowed_(from)) {
+    tgSend_(chatId, 'Akun ini belum diizinkan.\nID Telegram: ' + from.id + (from.username ? '\nUsername: @' + from.username : '') + '\nTambahkan di Pengaturan WarungPOS.');
+    return;
+  }
+  const text = tgText_(msg);
+  const low = text.toLowerCase();
+  if (low === '/start' || low === '/help' || low === 'menu') {
+    tgClearSesi_(chatId);
+    tgSend_(chatId,
+      'WarungPOS — input produk\n\nKirim /baru untuk produk baru.\nBot akan tanya bergiliran:\n• Nama produk\n• Barcode\n• Satuan\n• Kategori\n• Supplier\n• Harga beli\n• Harga jual\n• Tambah qty\n\n/batal — batalkan isian',
+      { reply_markup: { keyboard: [[{ text: '/baru' }, { text: '/batal' }]], resize_keyboard: true } }
+    );
+    return;
+  }
+  if (low === '/batal' || low === 'batal' || low === 'tidak' || low === 'tidak.') {
+    const sesi = tgSesi_(chatId);
+    if (sesi && sesi.step === 'confirm' && (low === 'tidak' || low === 'tidak.')) {
+      tgClearSesi_(chatId);
+      tgSend_(chatId, 'Tidak disimpan. Kirim /baru untuk produk lain.');
+      return;
+    }
+    tgClearSesi_(chatId);
+    tgSend_(chatId, 'Dibatalkan. Kirim /baru jika mau input lagi.');
+    return;
+  }
+  if (low === '/baru' || low === 'baru' || low === 'produk baru' || low === '/produk') {
+    tgSetSesi_(chatId, { step: 'nama', data: {} });
+    tgSend_(chatId, TG_STEPS_[0].q);
+    return;
+  }
+  const sesi = tgSesi_(chatId);
+  if (!sesi || !sesi.step) {
+    tgSend_(chatId, 'Kirim /baru untuk mulai input produk.');
+    return;
+  }
+  if (sesi.step === 'confirm') {
+    if (low === 'ya' || low === 'y' || low === 'simpan' || low === '/simpan') {
+      const hasil = tgSimpanProduk_(sesi.data || {});
+      tgClearSesi_(chatId);
+      tgSend_(chatId, hasil, { reply_markup: { keyboard: [[{ text: '/baru' }, { text: '/batal' }]], resize_keyboard: true } });
+    } else {
+      tgSend_(chatId, 'Ketik YA untuk simpan, atau TIDAK untuk batal.');
+    }
+    return;
+  }
+  const err = tgIsiStep_(sesi, text);
+  if (err) {
+    tgSend_(chatId, err);
+    return;
+  }
+  const next = tgNextStepKey_(sesi.step);
+  if (!next) {
+    sesi.step = 'confirm';
+    tgSetSesi_(chatId, sesi);
+    tgSend_(chatId, tgRingkas_(sesi.data) + '\n\nKetik YA untuk simpan, atau TIDAK untuk batal.', {
+      reply_markup: { keyboard: [[{ text: 'YA' }, { text: 'TIDAK' }]], resize_keyboard: true, one_time_keyboard: true }
+    });
+    return;
+  }
+  sesi.step = next;
+  tgSetSesi_(chatId, sesi);
+  tgSend_(chatId, tgPertanyaan_(next));
+}
+
+function tgText_(msg) {
+  if (msg.text) return String(msg.text).trim();
+  if (msg.caption) return String(msg.caption).trim();
+  return '';
+}
+
+function tgAllowed_(from) {
+  const allow = String(tgProp_('TELEGRAM_ALLOW') || '').trim();
+  if (!allow) return true;
+  const id = String(from.id || '');
+  const user = String(from.username || '').replace(/^@/, '').toLowerCase();
+  const parts = allow.split(/[,\s]+/).map(function (s) { return s.replace(/^@/, '').trim().toLowerCase(); }).filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i] === id || (user && parts[i] === user)) return true;
+  }
+  return false;
+}
+
+function tgSesi_(chatId) {
+  try {
+    const raw = tgProp_('TG_SESI_' + chatId);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function tgSetSesi_(chatId, sesi) { tgProp_('TG_SESI_' + chatId, JSON.stringify(sesi || {})); }
+function tgClearSesi_(chatId) { tgProp_('TG_SESI_' + chatId, ''); }
+
+function tgNextStepKey_(cur) {
+  for (let i = 0; i < TG_STEPS_.length - 1; i++) {
+    if (TG_STEPS_[i].key === cur) return TG_STEPS_[i + 1].key;
+  }
+  return '';
+}
+
+function tgPertanyaan_(key) {
+  let q = '';
+  for (let i = 0; i < TG_STEPS_.length; i++) if (TG_STEPS_[i].key === key) q = TG_STEPS_[i].q;
+  if (key === 'kategori') q += '\n\n' + tgDaftar_('Kategori');
+  if (key === 'supplier') q += '\n\n' + tgDaftar_('Supplier');
+  return q;
+}
+
+function tgDaftar_(sheet) {
+  const list = (rows_(sheet) || []).filter(function (x) { return Number(x.aktif) !== 0; });
+  if (!list.length) return '(belum ada, ketik nama baru)';
+  return list.slice(0, 40).map(function (x, i) { return (i + 1) + '. ' + x.nama; }).join('\n');
+}
+
+function tgKosong_(s) {
+  s = String(s || '').trim().toLowerCase();
+  return !s || s === '-' || s === '.' || s === 'kosong' || s === 'tidak ada' || s === 'skip';
+}
+
+function tgParseRp_(s) {
+  s = String(s || '').trim().replace(/rp/ig, '').replace(/\s/g, '');
+  if (!s) return 0;
+  if (s.indexOf(',') >= 0 && s.indexOf('.') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+  else if (s.indexOf(',') >= 0) s = s.replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const n = Number(s);
+  return isFinite(n) ? n : NaN;
+}
+
+function tgIsiStep_(sesi, text) {
+  const d = sesi.data || {};
+  const step = sesi.step;
+  if (step === 'nama') {
+    if (tgKosong_(text)) return 'Nama produk wajib.';
+    d.nama = String(text).trim();
+  } else if (step === 'barcode') {
+    d.barcode = tgKosong_(text) ? '' : String(text).trim();
+    if (d.barcode) {
+      const hit = (rows_('Produk') || []).find(function (x) { return String(x.barcode || '') === d.barcode; });
+      if (hit) return 'Barcode sudah dipakai (' + hit.nama + '). Kirim barcode lain atau -';
+    }
+  } else if (step === 'satuan') {
+    d.satuan = tgKosong_(text) ? 'pcs' : String(text).trim();
+  } else if (step === 'kategori') {
+    const kat = tgMatchOrCreate_('Kategori', text);
+    if (!kat) return 'Kategori tidak valid. Ketik nomor atau nama.';
+    d.kategori_id = kat.id;
+    d.kategori_nama = kat.nama;
+  } else if (step === 'supplier') {
+    const sup = tgMatchOrCreate_('Supplier', text);
+    if (!sup) return 'Supplier tidak valid. Ketik nomor atau nama.';
+    d.supplier_id = sup.id;
+    d.supplier_nama = sup.nama;
+  } else if (step === 'harga_beli') {
+    const n = tgParseRp_(text);
+    if (!isFinite(n) || n < 0) return 'Harga beli tidak valid. Contoh: 12000';
+    d.harga_beli = n;
+  } else if (step === 'harga_jual') {
+    const n = tgParseRp_(text);
+    if (!isFinite(n) || n < 0) return 'Harga jual tidak valid. Contoh: 15000';
+    d.harga_jual = n;
+  } else if (step === 'qty') {
+    const n = tgParseRp_(text);
+    if (!isFinite(n) || n < 0) return 'Qty tidak valid. Kirim 0 jika belum ada stok.';
+    d.qty = n;
+  }
+  sesi.data = d;
+  return '';
+}
+
+function tgNormNama_(s) {
+  return String(s || '').toLowerCase().replace(/\s+/g, '');
+}
+
+function tgMatchOrCreate_(sheet, text) {
+  const t = String(text || '').trim();
+  if (tgKosong_(t)) return null;
+  const list = (rows_(sheet) || []).filter(function (x) { return Number(x.aktif) !== 0; });
+  if (/^\d+$/.test(t)) {
+    const n = parseInt(t, 10);
+    if (n >= 1 && n <= list.length) return list[n - 1];
+  }
+  const norm = tgNormNama_(t);
+  for (let i = 0; i < list.length; i++) {
+    if (tgNormNama_(list[i].nama) === norm) return list[i];
+  }
+  for (let j = 0; j < list.length; j++) {
+    if (String(list[j].nama || '').toLowerCase().indexOf(t.toLowerCase()) >= 0) return list[j];
+  }
+  const row = { nama: t, aktif: 1 };
+  if (sheet === 'Kategori') {
+    const used = {};
+    list.forEach(function (k) { used[String(k.warna || '').toLowerCase()] = 1; });
+    row.warna = '#0ea5e9';
+    for (let w = 0; w < TG_WARNA_.length; w++) {
+      if (!used[TG_WARNA_[w]]) { row.warna = TG_WARNA_[w]; break; }
+    }
+    saveRow_('Kategori', row, ['nama', 'warna', 'aktif']);
+    tgSb_('kategori', 'POST', { id: row.id, nama: row.nama, warna: row.warna, aktif: true });
+  } else {
+    row.telp = '';
+    row.alamat = '';
+    saveRow_('Supplier', row, ['nama', 'telp', 'alamat', 'aktif']);
+    tgSb_('supplier', 'POST', { id: row.id, nama: row.nama, telp: '', alamat: '', aktif: true });
+  }
+  return row;
+}
+
+function tgKatKode_(kat) {
+  const n = String(kat && kat.nama || '').toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  const map = { MINUMAN: 'MNM', SEMBAKO: 'SMB', ROKOK: 'RKK', SNACK: 'SNK' };
+  if (map[n]) return map[n];
+  return (n.slice(0, 3) || 'PRD');
+}
+
+function tgNextSku_(kid) {
+  const kat = findById_('Kategori', kid);
+  const pre = tgKatKode_(kat);
+  let max = 0;
+  (rows_('Produk') || []).forEach(function (p) {
+    const sku = String(p.sku || '').trim();
+    if (sku.toUpperCase().indexOf(pre) !== 0) return;
+    const m = sku.match(/(\d+)$/);
+    if (m) max = Math.max(max, parseInt(m[1], 10) || 0);
+  });
+  const n = String(max + 1);
+  return pre + '-' + ('000' + n).slice(-3);
+}
+
+function tgJenisDariSatuan_(sat) {
+  const s = String(sat || '').toLowerCase();
+  if (/kg|gram|\bgr\b|\bg\b|liter|\bltr\b|\bml\b|ons|ton/.test(s)) return 'J3';
+  return 'J1';
+}
+
+function tgRingkas_(d) {
+  d = d || {};
+  return 'Simpan produk ini?\n\nNama: ' + (d.nama || '-') +
+    '\nBarcode: ' + (d.barcode || '-') +
+    '\nSatuan: ' + (d.satuan || 'pcs') +
+    '\nKategori: ' + (d.kategori_nama || '-') +
+    '\nSupplier: ' + (d.supplier_nama || '-') +
+    '\nHarga beli: Rp ' + tgFmt_(d.harga_beli) +
+    '\nHarga jual: Rp ' + tgFmt_(d.harga_jual) +
+    '\nTambah qty: ' + (d.qty || 0);
+}
+
+function tgFmt_(n) {
+  n = Math.round(Number(n) || 0);
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function tgSimpanProduk_(d) {
+  if (!d || !d.nama) return 'Nama kosong, tidak disimpan.';
+  const sku = tgNextSku_(d.kategori_id);
+  const qty = Number(d.qty) || 0;
+  const payload = {
+    nama: d.nama,
+    sku: sku,
+    barcode: d.barcode || '',
+    satuan: d.satuan || 'pcs',
+    kategori_id: d.kategori_id || '',
+    jenis_id: tgJenisDariSatuan_(d.satuan),
+    supplier_id: d.supplier_id || '',
+    harga_beli: Number(d.harga_beli) || 0,
+    harga_jual: Number(d.harga_jual) || 0,
+    harga_dingin: 0,
+    stok: 0,
+    stok_min: 0,
+    aktif: 1
+  };
+  const saved = saveProduk_(payload);
+  if (!saved || saved.ok === false) return 'Gagal simpan: ' + ((saved && saved.error) || 'tidak diketahui');
+  const pr = (saved && saved.data) ? saved.data : payload;
+  try {
+    tgSb_('produk', 'POST', {
+      id: pr.id, sku: pr.sku, barcode: pr.barcode, nama: pr.nama,
+      kategori_id: pr.kategori_id || null, jenis_id: pr.jenis_id || null, supplier_id: pr.supplier_id || null,
+      satuan: pr.satuan, harga_beli: pr.harga_beli, harga_jual: pr.harga_jual, harga_dingin: 0,
+      stok: 0, stok_min: 0, aktif: true
+    });
+  } catch (e) {}
+  if (qty > 0 && pr.id && pr.supplier_id) {
+    try {
+      pembelian_({
+        supplier_id: pr.supplier_id,
+        catatan: 'Telegram',
+        items: [{ produk_id: pr.id, qty: qty, harga_beli: pr.harga_beli }]
+      });
+    } catch (e) {
+      try { adjustStok_({ produk_id: pr.id, delta: qty }); } catch (e2) {}
+    }
+    try {
+      const now = findById_('Produk', pr.id);
+      tgSb_('produk?id=eq.' + encodeURIComponent(pr.id), 'PATCH', { stok: now ? Number(now.stok) : qty, harga_beli: pr.harga_beli });
+    } catch (e) {}
+  } else if (qty > 0 && pr.id) {
+    try { adjustStok_({ produk_id: pr.id, delta: qty }); } catch (e) {}
+    try { tgSb_('produk?id=eq.' + encodeURIComponent(pr.id), 'PATCH', { stok: qty }); } catch (e) {}
+  }
+  return 'Tersimpan di WarungPOS\n\n' + (pr.nama || d.nama) + '\nSKU ' + sku +
+    (qty > 0 ? '\nStok +' + qty : '') +
+    '\n\nKirim /baru untuk produk berikutnya.';
+}
+
+function tgSb_(path, method, body) {
+  const url = tgProp_('SB_URL');
+  const key = tgProp_('SB_KEY');
+  if (!url || !key) return null;
+  const opt = {
+    method: method || 'GET',
+    muteHttpExceptions: true,
+    headers: {
+      apikey: key,
+      Authorization: 'Bearer ' + key,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation'
+    }
+  };
+  if (body && method !== 'GET') opt.payload = JSON.stringify(body);
+  const r = UrlFetchApp.fetch(url + '/rest/v1/' + path, opt);
+  const code = r.getResponseCode();
+  const text = r.getContentText() || '';
+  if (code >= 400) return null;
+  try { return JSON.parse(text); } catch (e) { return text; }
 }
