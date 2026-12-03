@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.76",
+  "version": "2026.09.06.77",
   "tanggal": "2026-09-12",
-  "catatan": "Telegram: skrip terpisah telegram-gas.gs (proyek baru) supaya produk masuk Supabase."
+  "catatan": "APK buka github.io; login cloud gagal tetap masuk lokal."
 }
