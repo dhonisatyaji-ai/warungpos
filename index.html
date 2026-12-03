@@ -1133,7 +1133,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
 
 <script>
 /* ================= CONFIG & STATE ================= */
-const APP_VERSION = '2026.09.06.74';
+const APP_VERSION = '2026.09.06.75';
 const CONFIG = { SB_URL: '', SB_KEY: '', GAS_URL: '', UPDATE_REPO: 'dhonisatyaji-ai/warungpos' };
 function readSb(){
   var url = ((document.getElementById('loginSbUrl')||{}).value || (document.getElementById('setSbUrl')||{}).value || localStorage.getItem('warungpos_sb_url') || window.WARUNGPOS_SB_URL || CONFIG.SB_URL || '').trim();
@@ -1141,8 +1141,24 @@ function readSb(){
   if (url.slice(-1)==='/') url = url.slice(0,-1);
   return {url:url, key:key};
 }
+function normSbUrl(url){
+  url=String(url||'').replace(/\s+/g,'').trim();
+  if(url.slice(-1)==='/') url=url.slice(0,-1);
+  return url;
+}
+function sbUrlValid(url){
+  url=normSbUrl(url);
+  try{
+    var u=new URL(url);
+    var h=String(u.hostname||'').toLowerCase();
+    if(u.protocol!=='https:' && u.protocol!=='http:') return false;
+    if(!h || h==='appassets.androidplatform.net' || h==='localhost') return false;
+    if(h.indexOf('script.google.com')>=0 || h.indexOf('github.io')>=0) return false;
+    return true;
+  }catch(e){ return false; }
+}
 function applySb(url, key){
-  url = String(url||'').trim(); key = String(key||'').trim();
+  url = normSbUrl(url); key = String(key||'').trim();
   if (url.slice(-1)==='/') url = url.slice(0,-1);
   CONFIG.SB_URL = url; CONFIG.SB_KEY = key;
   if (url && key){ localStorage.setItem('warungpos_sb_url', url); localStorage.setItem('warungpos_sb_key', key); }
@@ -1619,7 +1635,7 @@ function loadDB(){
   }catch(e){ return overlayPengaturan(seed()); }
 }
 function saveDB(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(STATE.data)); }catch(e){} }
-function useSb(){ return !!(CONFIG.SB_URL && CONFIG.SB_KEY && CONFIG.SB_URL.indexOf('http')===0); }
+function useSb(){ return !!(CONFIG.SB_KEY && sbUrlValid(CONFIG.SB_URL)); }
 
 function sbHeaders(extra){
   var h = {
@@ -2942,7 +2958,7 @@ async function doLogin(){
         try{ if(STATE.view) showView(STATE.view); }catch(e){}
       }).catch(function(){ toast('Masuk berhasil. Sebagian data belum termuat.'); });
     }
-  }catch(e){ var m=e&&e.message?e.message:String(e); if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='Tidak bisa terhubung. Periksa koneksi lalu coba lagi.'; err.textContent=m; err.style.display='block'; }
+  }catch(e){ var m=e&&e.message?e.message:String(e); if(/Invalid path specified/i.test(m)) m='URL database tidak valid di APK. Masuk dulu (data lokal), lalu di Pengaturan isi https://xxxx.supabase.co'; else if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='Tidak bisa terhubung. Periksa koneksi lalu coba lagi.'; err.textContent=m; err.style.display='block'; }
 }
 function doLogout(){
   STATE.user=null; STATE.cart=[]; STATE.view='kasir'; STATE.beli=[];
@@ -7378,6 +7394,6 @@ try{ gabungSupplierDuplikat(); }catch(e){}
   }catch(e){}
 })();
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a641d0e85b1efe18',t:'MTc5NjI5Mjk4OA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a641d0e85b1efe18',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a641e516a8ee900c',t:'MTc5NjI5MzgxNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a641e516a8ee900c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
