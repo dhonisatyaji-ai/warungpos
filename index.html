@@ -1070,13 +1070,18 @@ html.has-session .boot-splash:not(.hide){display:grid}
         <hr style="border:0;border-top:1px dashed var(--line);margin:16px 0">
         <h3 style="margin:0 0 6px;font-size:16px">Telegram — input produk</h3>
         <p class="hint">Bot menanyakan bergiliran: nama, barcode, satuan, kategori, supplier, harga beli, harga jual, tambah qty. Jawaban masuk langsung ke master produk WarungPOS.</p>
-        <p class="hint">Dari HP/tablet: 1) Isi URL Apps Script + token. 2) Ketuk <b>Izinkan dari HP</b> (halaman Google, bukan editor). 3) Izinkan akun. 4) Kembali, ketuk Hubungkan Telegram.</p>
+        <p class="hint">Produk Telegram masuk ke Supabase. Jangan pakai URL /exec kasir lama.<br>
+        1. script.google.com → <b>proyek baru</b> → tempel file <b>telegram-gas.gs</b> ke Code.gs → Simpan.<br>
+        2. Terapkan → Deployment baru → Web app → Saya / Siapa saja → Terapkan. Salin URL /exec.<br>
+        3. Tempel URL itu di kolom Apps Script, isi token, Izinkan dari HP, Hubungkan.<br>
+        4. Di Telegram kirim /baru sampai YA. Bot harus membalas; jika tidak, URL masih salah.</p>
         <label class="fld">Token bot</label>
         <input id="setTgToken" placeholder="123456:ABC..." autocomplete="off">
         <label class="fld">Yang diizinkan input</label>
         <input id="setTgAllow" placeholder="username atau ID Telegram, pisah koma. Kosong = semua yang chat bot">
         <p class="hint" id="tgStatus">Belum terhubung.</p>
         <div class="row-btns">
+          <button class="btn-ghost" type="button" onclick="tesTelegramServer()">Cek server</button>
           <button class="btn" type="button" onclick="bukaIzinTelegram()">Izinkan dari HP</button>
           <button class="btn" type="button" onclick="hubungkanTelegram()">Hubungkan Telegram</button>
           <button class="btn-ghost" type="button" onclick="putuskanTelegram()">Putuskan</button>
@@ -1133,7 +1138,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
 
 <script>
 /* ================= CONFIG & STATE ================= */
-const APP_VERSION = '2026.09.06.75';
+const APP_VERSION = '2026.09.06.76';
 const CONFIG = { SB_URL: '', SB_KEY: '', GAS_URL: '', UPDATE_REPO: 'dhonisatyaji-ai/warungpos' };
 function readSb(){
   var url = ((document.getElementById('loginSbUrl')||{}).value || (document.getElementById('setSbUrl')||{}).value || localStorage.getItem('warungpos_sb_url') || window.WARUNGPOS_SB_URL || CONFIG.SB_URL || '').trim();
@@ -1465,6 +1470,26 @@ function tampilStatusTelegram(msg){
   try{ bot=localStorage.getItem('warungpos_tg_bot')||''; }catch(e){}
   if(bot) el.textContent='Terhubung sebagai @'+bot+' · kirim /baru di Telegram';
   else el.textContent='Belum terhubung.';
+}
+async function tesTelegramServer(){
+  var gu=simpanUrlGasDariForm();
+  if(!gu) return toast('Isi URL Apps Script dulu');
+  tampilStatusTelegram('Mengecek server…');
+  try{
+    var r=await gasJsonp('ping', {}, 15000);
+    if(r && r.telegram){
+      tampilStatusTelegram('Server Telegram siap. Lanjut Izinkan dari HP, lalu Hubungkan.');
+      toast('Server Telegram siap');
+    } else {
+      var msg='URL ini masih Code.gs lama. Buat proyek BARU, tempel telegram-gas.gs, Deploy, tempel URL /exec yang baru.';
+      tampilStatusTelegram(msg);
+      toast(msg);
+    }
+  }catch(e){
+    var msg=pesanErrorTelegram(e);
+    tampilStatusTelegram(msg);
+    toast(msg);
+  }
 }
 function bukaIzinTelegram(){
   var gu=simpanUrlGasDariForm();
@@ -7394,6 +7419,6 @@ try{ gabungSupplierDuplikat(); }catch(e){}
   }catch(e){}
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a641e516a8ee900c',t:'MTc5NjI5MzgxNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a641e516a8ee900c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6421058ee614e8b',t:'MTc5NjI5NTU4Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6421058ee614e8b',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
