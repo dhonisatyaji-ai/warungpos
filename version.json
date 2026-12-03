@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.75",
+  "version": "2026.09.06.76",
   "tanggal": "2026-09-12",
-  "catatan": "Perbaiki login APK Invalid path; URL database divalidasi."
+  "catatan": "Telegram: skrip terpisah telegram-gas.gs (proyek baru) supaya produk masuk Supabase."
 }
