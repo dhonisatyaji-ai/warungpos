@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.74",
+  "version": "2026.09.06.75",
   "tanggal": "2026-09-12",
-  "catatan": "Banyak perangkat satu database: sinkron stok/produk otomatis (PC, APK, browser)."
+  "catatan": "Perbaiki login APK Invalid path; URL database divalidasi."
 }
