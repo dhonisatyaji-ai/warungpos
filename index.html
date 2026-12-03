@@ -1138,7 +1138,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
 
 <script>
 /* ================= CONFIG & STATE ================= */
-const APP_VERSION = '2026.09.06.76';
+const APP_VERSION = '2026.09.06.77';
 const CONFIG = { SB_URL: '', SB_KEY: '', GAS_URL: '', UPDATE_REPO: 'dhonisatyaji-ai/warungpos' };
 function readSb(){
   var url = ((document.getElementById('loginSbUrl')||{}).value || (document.getElementById('setSbUrl')||{}).value || localStorage.getItem('warungpos_sb_url') || window.WARUNGPOS_SB_URL || CONFIG.SB_URL || '').trim();
@@ -1679,7 +1679,9 @@ function parseSbError(text){
 }
 async function sbFetch(path, opts){
   opts = opts || {};
-  var res = await fetch(CONFIG.SB_URL + path, {
+  if(!sbUrlValid(CONFIG.SB_URL)) throw new Error('URL database tidak valid');
+  var sbBase=normSbUrl(CONFIG.SB_URL);
+  var res = await fetch(sbBase + path, {
     method: opts.method || 'GET',
     headers: sbHeaders(opts.headers),
     body: opts.body ? JSON.stringify(opts.body) : undefined
@@ -2966,13 +2968,15 @@ async function doLogin(){
     try {
       user=await API('login', cred);
     } catch (e) {
-      if (useSb()) throw e;
+      var em=String((e&&e.message)||e||'');
+      var jaringan=/Invalid path specified|Failed to fetch|NetworkError|Load failed|tidak valid/i.test(em);
+      if (useSb() && !jaringan) throw e;
       STATE.data = loadDB();
       user=localHandle('login', cred);
       STATE.backend='local';
       STATE.user=user;
       STATE.view=homeViewFor(user);
-      enterApp(user, null, STATE.view);
+      enterApp(user, useSb()?'Masuk sementara di perangkat ini. Isi URL database Supabase di Pengaturan.':null, STATE.view);
       return;
     }
     STATE.user=user;
@@ -2983,7 +2987,7 @@ async function doLogin(){
         try{ if(STATE.view) showView(STATE.view); }catch(e){}
       }).catch(function(){ toast('Masuk berhasil. Sebagian data belum termuat.'); });
     }
-  }catch(e){ var m=e&&e.message?e.message:String(e); if(/Invalid path specified/i.test(m)) m='URL database tidak valid di APK. Masuk dulu (data lokal), lalu di Pengaturan isi https://xxxx.supabase.co'; else if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='Tidak bisa terhubung. Periksa koneksi lalu coba lagi.'; err.textContent=m; err.style.display='block'; }
+  }catch(e){ var m=e&&e.message?e.message:String(e); if(/Invalid path specified|URL database tidak valid/i.test(m)) m='Tidak terhubung ke database toko. Ketuk Masuk lagi, atau isi Pengaturan https://xxxx.supabase.co'; else if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='Tidak bisa terhubung. Periksa koneksi lalu coba lagi.'; err.textContent=m; err.style.display='block'; }
 }
 function doLogout(){
   STATE.user=null; STATE.cart=[]; STATE.view='kasir'; STATE.beli=[];
@@ -7419,6 +7423,6 @@ try{ gabungSupplierDuplikat(); }catch(e){}
   }catch(e){}
 })();
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6421058ee614e8b',t:'MTc5NjI5NTU4Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6421058ee614e8b',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6421c0af954ce8d',t:'MTc5NjI5NjA2NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6421c0af954ce8d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
