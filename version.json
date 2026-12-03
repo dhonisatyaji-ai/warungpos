@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.71",
+  "version": "2026.09.06.72",
   "tanggal": "2026-09-11",
-  "catatan": "Telegram bot input produk: nama, barcode, satuan, kategori, supplier, harga beli, harga jual, qty."
+  "catatan": "Telegram: perbaiki Hubungkan (polling, izinkan UrlFetch, error jelas)."
 }
