@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.72",
+  "version": "2026.09.06.73",
   "tanggal": "2026-09-11",
-  "catatan": "Telegram: perbaiki Hubungkan (polling, izinkan UrlFetch, error jelas)."
+  "catatan": "Izinkan Telegram dari HP: tombol buka halaman Google, tanpa Run di editor."
 }
