@@ -489,7 +489,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
   <aside class="sidebar" id="sidebar">
     <div class="side-brand">
       <div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M4 7h16l-1.2 12.2A2 2 0 0 1 16.81 21H7.19a2 2 0 0 1-1.99-1.8L4 7Z" stroke="#e8c97a" stroke-width="1.7"/></svg></div>
-      <div><h1 id="tokoNamaSide">WarungPOS</h1><small>Kasir toko</small></div>
+      <div><h1 id="tokoNamaSide">WarungPOS</h1><small id="tokoModeSide">Kasir toko</small></div>
     </div>
     <div class="nav-sec">Utama</div>
     <button class="nav-btn" data-view="dash" onclick="showView('dash')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H15v-6H9v6H4z"/></svg> Dashboard</button>
@@ -1063,7 +1063,8 @@ html.has-session .boot-splash:not(.hide){display:grid}
         <input id="setSbUrl" placeholder="https://xxxx.supabase.co" autocomplete="off">
         <label class="fld">Kunci akses</label>
         <input id="setSbKey" placeholder="Kunci anon" autocomplete="off">
-        <p class="hint">Opsional (Supabase). Kosongkan = data tersimpan di HP/laptop ini, transaksi langsung tanpa loading Google.</p>
+        <p class="hint">Wajib jika kasir dibuka di lebih dari satu perangkat (PC, tablet APK, HP browser). Isi URL + kunci yang sama di semua perangkat. Keranjang tetap terpisah; stok, produk, dan nota memakai database toko yang sama.</p>
+        <p class="hint" id="tokoSyncHint"></p>
         <label class="fld">URL Apps Script (opsional, lambat)</label>
         <input id="setGasUrl" placeholder="Kosongkan jika pakai GitHub + data lokal/Supabase" autocomplete="off">
         <hr style="border:0;border-top:1px dashed var(--line);margin:16px 0">
@@ -1132,7 +1133,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
 
 <script>
 /* ================= CONFIG & STATE ================= */
-const APP_VERSION = '2026.09.06.73';
+const APP_VERSION = '2026.09.06.74';
 const CONFIG = { SB_URL: '', SB_KEY: '', GAS_URL: '', UPDATE_REPO: 'dhonisatyaji-ai/warungpos' };
 function readSb(){
   var url = ((document.getElementById('loginSbUrl')||{}).value || (document.getElementById('setSbUrl')||{}).value || localStorage.getItem('warungpos_sb_url') || window.WARUNGPOS_SB_URL || CONFIG.SB_URL || '').trim();
@@ -1534,15 +1535,56 @@ function mulaiPantauTelegram(){
       if(gasUrl()){
         gasJsonp('telegramPoll', {}, 15000).catch(function(){});
       }
-      if(!useRemote() && !useSb()) return;
-      API('getProduk').then(function(rows){
-        if(!rows) return;
-        STATE.data.produk=typeof normRows==='function'?normRows(rows):rows;
-        try{ if(STATE.view==='kasir') renderProdukKasir(); }catch(e){}
-        try{ if(STATE.view==='stok') renderStok(); }catch(e){}
-      }).catch(function(){});
     }catch(e){}
   }, 8000);
+}
+function isiModeToko(){
+  var el=document.getElementById('tokoModeSide');
+  if(el) el.textContent=useSb()?'Database toko (cloud)':(gasUrl()?'Database Google':'Data di perangkat ini');
+  var h=document.getElementById('tokoSyncHint');
+  if(h){
+    if(useSb()) h.textContent='Perangkat ini terhubung ke database toko. PC, APK, dan browser lain yang mengisi URL+kunci yang sama memakai data yang sama.';
+    else h.textContent='Belum terhubung cloud. Data hanya di perangkat ini. Untuk PC+tablet+HP bersama, isi URL database dan kunci di semua perangkat.';
+  }
+}
+function produkRingkasSync(arr){
+  return (arr||[]).map(function(p){ return p.id+'|'+p.stok+'|'+p.harga_jual+'|'+p.harga_beli+'|'+(p.nama||''); }).join(';');
+}
+async function sinkronTokoSekarang(){
+  if(!STATE.user || !useSb()) return;
+  if(window._syncBusy) return;
+  window._syncBusy=true;
+  try{
+    var prevP=produkRingkasSync(STATE.data.produk);
+    var rows=await API('getProduk');
+    if(rows){
+      STATE.data.produk=typeof normRows==='function'?normRows(rows):rows;
+      if(produkRingkasSync(STATE.data.produk)!==prevP){
+        try{ if(STATE.view==='kasir'){ renderProdukKasir(); renderCart(); } }catch(e){}
+        try{ if(STATE.view==='stok') renderStok(); }catch(e){}
+      }
+    }
+    try{
+      var pel=await API('getPelanggan');
+      if(pel){
+        STATE.data.pelanggan=typeof normRows==='function'?normRows(pel):pel;
+        try{ if(STATE.view==='kasir') renderPelangganSelect(true); }catch(e){}
+      }
+    }catch(e){}
+  }catch(e){}
+  finally{ window._syncBusy=false; }
+}
+function mulaiSinkronToko(){
+  isiModeToko();
+  if(!useSb()) return;
+  if(window._tokoSync) return;
+  sinkronTokoSekarang();
+  window._tokoSync=setInterval(function(){ sinkronTokoSekarang(); }, 7000);
+  if(!window._tokoSyncVis){
+    window._tokoSyncVis=1;
+    document.addEventListener('visibilitychange', function(){ if(!document.hidden) sinkronTokoSekarang(); });
+    window.addEventListener('focus', function(){ sinkronTokoSekarang(); });
+  }
 }
 function persistPengaturan(p){
   STATE.data=STATE.data||{};
@@ -2599,7 +2641,7 @@ function showView(name){
   STATE.view=name;
   if(STATE.user) saveSession();
   if(name==='dash') renderDashboard();
-  if(name==='kasir'){ renderProdukKasir(); renderPelangganSelect(true); renderCart(); renderDraftBar(); refreshDash(); isiPanelBayarKasir(); bindKasirFokus(); setTimeout(fokusPelangganKasir, 40); }
+  if(name==='kasir'){ renderProdukKasir(); renderPelangganSelect(true); renderCart(); renderDraftBar(); refreshDash(); isiPanelBayarKasir(); bindKasirFokus(); setTimeout(fokusPelangganKasir, 40); try{ sinkronTokoSekarang(); }catch(e){} }
   if(name==='stok') renderStok();
   if(name==='opname') renderOpname();
   if(name==='beli') renderBeliForm();
@@ -2855,6 +2897,8 @@ function enterApp(user, note, view){
     try{ showView(view || STATE.view || homeViewFor(user)); }catch(e){}
     try{ autoUpdateMulai(); }catch(e){}
     try{ mulaiPantauTelegram(); }catch(e){}
+    try{ mulaiSinkronToko(); }catch(e){}
+    try{ isiModeToko(); }catch(e){}
   }catch(e){
     try{ hideSplash(); }catch(e2){}
     throw e;
@@ -6247,6 +6291,7 @@ async function simpanPengaturan(){
   try{
     await API('savePengaturan', payload);
     toast('Pengaturan disimpan');
+    try{ isiModeToko(); mulaiSinkronToko(); }catch(e2){}
   }catch(e){
     toast('Disimpan di perangkat ini');
   }
@@ -7334,5 +7379,5 @@ try{ gabungSupplierDuplikat(); }catch(e){}
 })();
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a641a649dc9a0b9e',t:'MTc5NjI5MTI0Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a641a649dc9a0b9e',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a641d0e85b1efe18',t:'MTc5NjI5Mjk4OA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a641d0e85b1efe18',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
