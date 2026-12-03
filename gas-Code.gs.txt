@@ -85,6 +85,9 @@ function bridgeHtml_() {
 
 function doGet(e) {
   var p = parseParams_(e);
+  if (String(p.izin || '') === 'telegram' || String(p.izin || '') === '1') {
+    return telegramIzinPage_();
+  }
   if (String(p.bridge || '') === '1') {
     return HtmlService.createHtmlOutput(bridgeHtml_())
       .setTitle('WarungPOS')
@@ -221,6 +224,7 @@ function handle_(p) {
       case 'getOpname': return ok_(listTrans_('Opname', payload || {}));
       case 'getOpnameDetail': return ok_(detailTrans_('Opname', 'OpnameItem', 'opname_id', payload.id));
       case 'telegramSetup': return telegramSetup_(payload);
+      case 'telegramPoll': return telegramPoll_(payload);
       case 'telegramStatus': return telegramStatus_(payload);
       case 'telegramStop': return telegramStop_(payload);
       default: return fail_('Aksi tidak dikenal: ' + action);
@@ -1174,26 +1178,101 @@ function tgProp_(k, v) {
   return p.getProperty(k) || '';
 }
 
+function telegramIzinPage_() {
+  var html = '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+    + '<title>Izinkan Telegram</title><style>'
+    + 'body{font-family:sans-serif;background:#0f2a24;color:#f3ece1;margin:0;padding:24px;max-width:440px;margin:0 auto}'
+    + 'h2{color:#e8c97a;margin:8px 0 12px}p{line-height:1.45}'
+    + 'button{display:block;width:100%;padding:16px;margin-top:14px;border:0;border-radius:14px;font-size:18px;font-weight:800}'
+    + '.utama{background:#e8c97a;color:#0f2a24}.ok{color:#86efac}.err{color:#fecaca}'
+    + '</style></head><body>'
+    + '<h2>Izinkan Telegram</h2>'
+    + '<p>Bisa dari HP/tablet. Ketuk tombol, pilih akun Google toko, lalu Izinkan.</p>'
+    + '<p>Kalau muncul peringatan aplikasi belum diverifikasi: Lanjutan → Buka WarungPOS → Izinkan.</p>'
+    + '<button class="utama" type="button" onclick="izin()">Izinkan akses Telegram</button>'
+    + '<p id="s"></p>'
+    + '<script>'
+    + 'function izin(){var s=document.getElementById("s");s.className="";s.textContent="Menunggu izin Google…";'
+    + 'google.script.run.withSuccessHandler(function(r){s.className="ok";s.textContent=r||"Berhasil. Kembali ke WarungPOS, ketuk Hubungkan Telegram.";})'
+    + '.withFailureHandler(function(e){s.className="err";s.textContent=String((e&&e.message)||e||"Gagal");})'
+    + '.authorizeTelegram();}'
+    + '</script></body></html>';
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('Izinkan Telegram')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
+}
+
+function authorizeTelegram() {
+  UrlFetchApp.fetch('https://api.telegram.org', { muteHttpExceptions: true });
+  try { ScriptApp.getProjectTriggers(); } catch (e) {}
+  return 'Izin Google sudah diberikan. Kembali ke WarungPOS, ketuk Hubungkan Telegram.';
+}
+
 function telegramSetup_(p) {
   p = p || {};
   const token = String(p.token || p.telegram_token || '').trim();
   if (!token) return fail_('Token bot Telegram wajib');
+  if (token.indexOf(':') < 0) return fail_('Token bot salah. Salin dari @BotFather (bentuknya angka:huruf)');
   tgProp_('TELEGRAM_TOKEN', token);
   tgProp_('TELEGRAM_ALLOW', String(p.allow || p.telegram_allow || '').trim());
   if (p.sb_url) tgProp_('SB_URL', String(p.sb_url).trim().replace(/\/$/, ''));
   if (p.sb_key) tgProp_('SB_KEY', String(p.sb_key).trim());
-  const me = tgApi_('getMe', {});
+  let me;
+  try {
+    me = tgApi_('getMe', {});
+  } catch (err) {
+    const m = String(err && err.message || err);
+    if (/Authorization|permission|izin|access/i.test(m)) {
+      return fail_('Izin Google belum diberikan. Di Apps Script: pilih fungsi authorizeTelegram → Run → Izinkan, lalu Hubungkan lagi.');
+    }
+    return fail_(m);
+  }
   if (!me || !me.ok || !me.result) return fail_((me && me.description) || 'Token bot tidak valid');
-  const hook = ScriptApp.getService().getUrl();
-  const sw = tgApi_('setWebhook', { url: hook, allowed_updates: ['message'] });
-  if (!sw || !sw.ok) return fail_((sw && sw.description) || 'Gagal pasang webhook. Deploy Web App: Anyone');
+  try { tgApi_('deleteWebhook', { drop_pending_updates: false }); } catch (e) {}
   tgProp_('TELEGRAM_BOT', me.result.username || '');
+  let pemicu = false;
+  try { telegramPasangPemicu_(); pemicu = true; } catch (e) { pemicu = false; }
+  try { telegramAmbilUpdate_(); } catch (e) {}
   return ok_({
     bot: me.result.username,
     nama: me.result.first_name,
-    webhook: hook,
+    pemicu: pemicu,
     supabase: !!(tgProp_('SB_URL') && tgProp_('SB_KEY'))
   });
+}
+
+function telegramPoll_(p) {
+  const n = telegramAmbilUpdate_();
+  return ok_({ processed: n, bot: tgProp_('TELEGRAM_BOT') });
+}
+
+function telegramPollTick_() {
+  try { telegramAmbilUpdate_(); } catch (e) {}
+}
+
+function telegramPasangPemicu_() {
+  const fn = 'telegramPollTick_';
+  ScriptApp.getProjectTriggers().forEach(function (tr) {
+    if (tr.getHandlerFunction() === fn) ScriptApp.deleteTrigger(tr);
+  });
+  ScriptApp.newTrigger(fn).timeBased().everyMinutes(1).create();
+}
+
+function telegramAmbilUpdate_() {
+  const token = tgProp_('TELEGRAM_TOKEN');
+  if (!token) return 0;
+  const offset = Number(tgProp_('TELEGRAM_OFFSET') || '0') || 0;
+  const res = tgApi_('getUpdates', { offset: offset, timeout: 0, allowed_updates: ['message'] });
+  if (!res || !res.ok || !Array.isArray(res.result)) return 0;
+  let max = offset;
+  res.result.forEach(function (upd) {
+    max = Math.max(max, Number(upd.update_id) + 1);
+    try { telegramHandleUpdate_(upd); } catch (e) {}
+  });
+  if (max) tgProp_('TELEGRAM_OFFSET', String(max));
+  return res.result.length;
 }
 
 function telegramStatus_(p) {
@@ -1211,6 +1290,11 @@ function telegramStatus_(p) {
 
 function telegramStop_(p) {
   try { tgApi_('deleteWebhook', { drop_pending_updates: false }); } catch (e) {}
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (tr) {
+      if (tr.getHandlerFunction() === 'telegramPollTick_') ScriptApp.deleteTrigger(tr);
+    });
+  } catch (e) {}
   tgProp_('TELEGRAM_TOKEN', '');
   tgProp_('TELEGRAM_BOT', '');
   return ok_({ connected: false });
