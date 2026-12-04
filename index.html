@@ -473,7 +473,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
       </div>
     </div>
     <h2>Masuk</h2>
-    <p class="hint">Gunakan akun kasir atau admin toko Anda.</p>
+    <p class="hint">Gunakan akun kasir atau admin toko Anda. APK: akun awal <b>admin</b> / <b>admin123</b>, lalu isi URL database di Pengaturan.</p>
     <input type="hidden" id="loginSbUrl" value="">
     <input type="hidden" id="loginSbKey" value="">
     <label class="fld">Username</label>
@@ -481,7 +481,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
     <label class="fld">Password</label>
     <input id="loginPass" type="password" autocomplete="current-password" placeholder="Password">
     <div class="err" id="loginErr"></div>
-    <button class="btn full" type="button" onclick="doLogin()" style="margin-top:16px">Masuk</button>
+    <button class="btn full" type="button" id="btnMasuk" onclick="doLogin()" style="margin-top:16px">Masuk</button>
     <button class="login-quiet" type="button" onclick="tesKoneksi()">Cek koneksi</button>
   </div>
 </div>
@@ -1085,12 +1085,13 @@ html.has-session .boot-splash:not(.hide){display:grid}
         <input id="setGasUrl" placeholder="Kosongkan jika pakai GitHub + data lokal/Supabase" autocomplete="off">
         <hr style="border:0;border-top:1px dashed var(--line);margin:16px 0">
         <h3 style="margin:0 0 6px;font-size:16px">Telegram — input produk</h3>
-        <p class="hint">Bot menanyakan bergiliran: nama, barcode, satuan, kategori, supplier, harga beli, harga jual, tambah qty. Jawaban masuk langsung ke master produk WarungPOS. Kasir tidak perlu dibuka — bot jalan di Google.</p>
-        <p class="hint">Barcode: ketik angkanya, atau tombol Scan kamera (HP/tablet). Jangan pakai URL /exec kasir lama.<br>
-        1. script.google.com → <b>proyek baru</b> (atau yang sudah Telegram) → tempel <b>telegram-gas.gs</b> ke Code.gs → Simpan.<br>
-        2. Deploy: jika URL /exec sudah ada, Kelola deployment → pensil → Versi baru. Jangan Deployment baru (URL berubah).<br>
-        3. Tempel URL /exec di kolom Apps Script, isi token, Izinkan dari HP, Hubungkan.<br>
-        4. Upload juga <b>scan.html</b> ke GitHub (bareng index.html). Di Telegram kirim /baru sampai YA.</p>
+        <p class="hint">Bot menanyakan bergiliran: nama, barcode, satuan, kategori, supplier, harga beli, harga jual, tambah qty. Jawaban masuk langsung ke master produk.</p>
+        <p class="hint">Agar bot tetap jalan <b>saat kasir ditutup</b>: tempel telegram-gas.gs terbaru → Simpan → Versi baru → <b>Izinkan dari HP</b> (centang semua) → Hubungkan. Status harus: Bot 24 jam AKTIF.<br>
+        Barcode: ketik atau Scan kamera. Jangan pakai URL /exec kasir lama.<br>
+        1. script.google.com → proyek Telegram → tempel <b>telegram-gas.gs</b> → Simpan.<br>
+        2. Kelola deployment → pensil → Versi baru (jangan Deployment baru).<br>
+        3. Tempel URL /exec, token, <b>Izinkan dari HP</b>, Hubungkan.<br>
+        4. Upload <b>scan.html</b> ke GitHub. Tes /baru, lalu tutup kasir — bot harus tetap membalas.</p>
         <label class="fld">Token bot</label>
         <input id="setTgToken" placeholder="123456:ABC..." autocomplete="off">
         <label class="fld">Yang diizinkan input</label>
@@ -1098,7 +1099,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
         <p class="hint" id="tgStatus">Belum terhubung.</p>
         <div class="row-btns">
           <button class="btn-ghost" type="button" onclick="tesTelegramServer()">Cek server</button>
-          <button class="btn" type="button" onclick="bukaIzinTelegram()">Izinkan dari HP</button>
+          <button class="btn" type="button" onclick="bukaIzinTelegram()">Izinkan bot 24 jam</button>
           <button class="btn" type="button" onclick="hubungkanTelegram()">Hubungkan Telegram</button>
           <button class="btn-ghost" type="button" onclick="putuskanTelegram()">Putuskan</button>
         </div>
@@ -1154,7 +1155,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
 
 <script>
 /* ================= CONFIG & STATE ================= */
-const APP_VERSION = '2026.09.06.79';
+const APP_VERSION = '2026.09.06.81';
 const CONFIG = { SB_URL: '', SB_KEY: '', GAS_URL: '', UPDATE_REPO: 'dhonisatyaji-ai/warungpos' };
 function readSb(){
   var url = ((document.getElementById('loginSbUrl')||{}).value || (document.getElementById('setSbUrl')||{}).value || localStorage.getItem('warungpos_sb_url') || window.WARUNGPOS_SB_URL || CONFIG.SB_URL || '').trim();
@@ -1482,9 +1483,10 @@ function tampilStatusTelegram(msg){
   var el=document.getElementById('tgStatus');
   if(!el) return;
   if(msg){ el.textContent=msg; return; }
-  var bot='';
-  try{ bot=localStorage.getItem('warungpos_tg_bot')||''; }catch(e){}
-  if(bot) el.textContent='Terhubung sebagai @'+bot+' · kirim /baru di Telegram';
+  var bot='', pemicu='';
+  try{ bot=localStorage.getItem('warungpos_tg_bot')||''; pemicu=localStorage.getItem('warungpos_tg_pemicu')||''; }catch(e){}
+  if(bot && pemicu==='1') el.textContent='Terhubung @'+bot+' · Bot 24 jam AKTIF · kasir boleh ditutup · kirim /baru';
+  else if(bot) el.textContent='Terhubung @'+bot+' · Bot 24 jam BELUM aktif. Ketuk Izinkan bot 24 jam, centang semua, lalu Hubungkan lagi.';
   else el.textContent='Belum terhubung.';
 }
 async function tesTelegramServer(){
@@ -1494,7 +1496,7 @@ async function tesTelegramServer(){
   try{
     var r=await gasJsonp('ping', {}, 15000);
     if(r && r.telegram){
-      tampilStatusTelegram('Server Telegram siap. Lanjut Izinkan dari HP, lalu Hubungkan. Bot tetap jalan meski kasir ditutup.');
+      tampilStatusTelegram('Server Telegram siap. Ketuk Izinkan bot 24 jam (centang semua), lalu Hubungkan.');
       toast('Server Telegram siap');
     } else {
       var msg='URL ini masih Code.gs lama. Buat proyek BARU, tempel telegram-gas.gs, Deploy, tempel URL /exec yang baru.';
@@ -1571,10 +1573,19 @@ async function hubungkanTelegram(){
       scan_url: scanUrl
     }, 30000);
     var bot=(r&&r.bot)||'';
-    try{ if(bot) localStorage.setItem('warungpos_tg_bot', bot); }catch(e){}
+    var pemicu=!!(r&&r.pemicu);
+    try{
+      if(bot) localStorage.setItem('warungpos_tg_bot', bot);
+      localStorage.setItem('warungpos_tg_pemicu', pemicu?'1':'0');
+    }catch(e){}
     tampilStatusTelegram();
     mulaiPantauTelegram();
-    toast(bot?('Telegram terhubung @'+bot+' · /baru. Bot jalan meski kasir ditutup.'):'Telegram terhubung. Kirim /baru. Bot jalan meski kasir ditutup.');
+    if(!pemicu){
+      toast('Terhubung, tapi bot 24 jam BELUM aktif. Ketuk Izinkan bot 24 jam, centang semua izin, lalu Hubungkan lagi.');
+      try{ bukaIzinTelegram(); }catch(e){}
+    } else {
+      toast(bot?('Telegram @'+bot+' · Bot 24 jam AKTIF. Kasir boleh ditutup.'):'Bot 24 jam AKTIF. Kasir boleh ditutup.');
+    }
   }catch(e){
     var msg=pesanErrorTelegram(e);
     tampilStatusTelegram(msg);
@@ -1585,6 +1596,7 @@ async function putuskanTelegram(){
   try{ if(gasUrl()) await gasCall('telegramStop', {}); }catch(e){}
   try{
     localStorage.removeItem('warungpos_tg_bot');
+    localStorage.removeItem('warungpos_tg_pemicu');
   }catch(e){}
   tampilStatusTelegram();
   toast('Telegram diputuskan');
@@ -1701,15 +1713,27 @@ function parseSbError(text){
     return j.message || j.error_description || j.hint || j.details || text;
   } catch(e) { return text || 'Gagal terhubung ke Supabase'; }
 }
+function withTimeout(p, ms){
+  return new Promise(function(resolve, reject){
+    var done=false;
+    var t=setTimeout(function(){ if(done) return; done=true; reject(new Error('Failed to fetch')); }, ms||12000);
+    Promise.resolve(p).then(function(v){ if(done) return; done=true; clearTimeout(t); resolve(v); }, function(e){ if(done) return; done=true; clearTimeout(t); reject(e); });
+  });
+}
 async function sbFetch(path, opts){
   opts = opts || {};
   if(!sbUrlValid(CONFIG.SB_URL)) throw new Error('URL database tidak valid');
   var sbBase=normSbUrl(CONFIG.SB_URL);
-  var res = await fetch(sbBase + path, {
-    method: opts.method || 'GET',
-    headers: sbHeaders(opts.headers),
-    body: opts.body ? JSON.stringify(opts.body) : undefined
-  });
+  var res;
+  try {
+    res = await withTimeout(fetch(sbBase + path, {
+      method: opts.method || 'GET',
+      headers: sbHeaders(opts.headers),
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }), 12000);
+  } catch (e) {
+    throw new Error('Failed to fetch');
+  }
   var text = await res.text();
   if (!res.ok) throw new Error(parseSbError(text));
   if (!text) return null;
@@ -2984,34 +3008,63 @@ async function doLogin(){
   const err=document.getElementById('loginErr');
   err.style.display='none';
   err.style.background='#fef2f2'; err.style.color='#991b1b'; err.style.borderColor='#fecaca';
+  var btn=document.getElementById('btnMasuk');
   var _sb=readSb(); if (_sb.url && _sb.key) applySb(_sb.url, _sb.key);
   const cred={username:document.getElementById('loginUser').value, password:document.getElementById('loginPass').value};
+  if(!String(cred.username||'').trim() || cred.password==null || String(cred.password)===''){
+    err.textContent='Isi username dan password';
+    err.style.display='block';
+    return;
+  }
+  if(btn){ btn.disabled=true; btn.textContent='Masuk…'; }
+  function showErr(m){
+    err.textContent=m; err.style.display='block';
+    if(btn){ btn.disabled=false; btn.textContent='Masuk'; }
+  }
   try{
     STATE.data = loadDB();
-    let user;
+    var user=null, cloudErr='';
     try {
       user=await API('login', cred);
+      if(!user || !user.id){ cloudErr='Login cloud tidak lengkap'; user=null; }
     } catch (e) {
-      var em=String((e&&e.message)||e||'');
-      var jaringan=/Invalid path specified|Failed to fetch|NetworkError|Load failed|tidak valid/i.test(em);
-      if (useSb() && !jaringan) throw e;
-      STATE.data = loadDB();
-      user=localHandle('login', cred);
-      STATE.backend='local';
+      cloudErr=String((e&&e.message)||e||'');
+      user=null;
+    }
+    if(user){
       STATE.user=user;
       STATE.view=homeViewFor(user);
-      enterApp(user, useSb()?'Masuk sementara di perangkat ini. Isi URL database Supabase di Pengaturan.':null, STATE.view);
+      if(btn){ btn.disabled=false; btn.textContent='Masuk'; }
+      enterApp(user, null, STATE.view);
+      if(useRemote()){
+        loadRemoteAll().then(function(){
+          try{ if(STATE.view) showView(STATE.view); }catch(e){}
+        }).catch(function(){ toast('Masuk berhasil. Sebagian data belum termuat.'); });
+      }
       return;
     }
+    try{
+      STATE.data = loadDB();
+      user=localHandle('login', cred);
+    }catch(e2){
+      var gabung=(cloudErr||'')+' '+((e2&&e2.message)||'');
+      var m=(e2&&e2.message)||cloudErr||'Gagal masuk';
+      if(/Invalid path specified|URL database tidak valid|Failed to fetch|NetworkError|Load failed|tidak valid/i.test(gabung))
+        m='Tidak terhubung ke database toko. Masuk admin / admin123, lalu isi Pengaturan https://xxxx.supabase.co (bukan github, bukan /exec).';
+      showErr(m);
+      return;
+    }
+    STATE.backend='local';
     STATE.user=user;
     STATE.view=homeViewFor(user);
-    enterApp(user, null, STATE.view);
-    if(useRemote()){
-      loadRemoteAll().then(function(){
-        try{ if(STATE.view) showView(STATE.view); }catch(e){}
-      }).catch(function(){ toast('Masuk berhasil. Sebagian data belum termuat.'); });
-    }
-  }catch(e){ var m=e&&e.message?e.message:String(e); if(/Invalid path specified|URL database tidak valid/i.test(m)) m='Tidak terhubung ke database toko. Ketuk Masuk lagi, atau isi Pengaturan https://xxxx.supabase.co'; else if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='Tidak bisa terhubung. Periksa koneksi lalu coba lagi.'; err.textContent=m; err.style.display='block'; }
+    if(btn){ btn.disabled=false; btn.textContent='Masuk'; }
+    enterApp(user, (cloudErr||useSb())?'Masuk di perangkat ini. Isi URL database Supabase di Pengaturan agar sama dengan PC.':null, STATE.view);
+  }catch(e){
+    var m=e&&e.message?e.message:String(e);
+    if(/Invalid path specified|URL database tidak valid/i.test(m)) m='Tidak terhubung ke database toko. Masuk admin / admin123, lalu isi Pengaturan https://xxxx.supabase.co';
+    else if(/Failed to fetch|NetworkError|Load failed/i.test(m)) m='Tidak bisa terhubung. Periksa koneksi, atau masuk admin / admin123 dulu.';
+    showErr(m);
+  }
 }
 function doLogout(){
   STATE.user=null; STATE.cart=[]; STATE.view='kasir'; STATE.beli=[];
@@ -7485,6 +7538,6 @@ try{ gabungSupplierDuplikat(); }catch(e){}
   }catch(e){}
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6471ab47bdb3da1',t:'MTc5NjM0ODQzOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6471ab47bdb3da1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6476dbce809f8d6',t:'MTc5NjM1MTg0MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6476dbce809f8d6',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
