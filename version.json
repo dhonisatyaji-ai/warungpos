@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.81",
+  "version": "2026.09.06.82",
   "tanggal": "2026-09-12",
-  "catatan": "Telegram bot 24 jam: pemicu Google harus Izinkan (bukan hanya saat kasir terbuka)."
+  "catatan": "Perbaikan scan barcode Telegram (URL github.io, tombol kamera, ambil foto)."
 }
