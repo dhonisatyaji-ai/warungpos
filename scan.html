@@ -6,166 +6,249 @@
   <title>Scan barcode — WarungPOS</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    :root { --bg:#0f2a24; --gold:#e8c97a; --paper:#f3ece1; --line:#2a4a42; }
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body { margin:0; height:100%; background:var(--bg); color:var(--paper); font-family: system-ui, sans-serif; }
-    body { display:flex; flex-direction:column; padding:12px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-    h1 { font-size:18px; margin:4px 0 8px; color:var(--gold); }
-    p.hint { margin:0 0 10px; font-size:13px; opacity:.85; }
+    :root { --bg:#0f2a24; --gold:#e8c97a; --paper:#f3ece1; --line:#2a4a42; --card:#1a3b33; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html, body { margin:0; height:100%; background:var(--bg); color:var(--paper); font-family:system-ui,sans-serif; }
+    body { display:flex; flex-direction:column; padding:14px; padding-bottom:max(18px, env(safe-area-inset-bottom)); }
+    h1 { font-size:18px; margin:4px 0 6px; color:var(--gold); }
+    p.hint { margin:0 0 10px; font-size:13px; line-height:1.4; opacity:.9; }
     #videoWrap {
-      position:relative; flex:1; min-height:220px; background:#000; border-radius:16px; overflow:hidden;
+      position:relative; flex:1; min-height:200px; background:#000; border-radius:16px; overflow:hidden;
       border:1px solid var(--line);
     }
     video, canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
     canvas { display:none; }
+    #reader { display:none; position:absolute; inset:0; }
     .frame {
-      position:absolute; left:12%; right:12%; top:28%; bottom:28%;
-      border:2px solid var(--gold); border-radius:12px; pointer-events:none; box-shadow:0 0 0 999px rgba(0,0,0,.28);
+      position:absolute; left:10%; right:10%; top:30%; bottom:30%;
+      border:2px solid var(--gold); border-radius:12px; pointer-events:none; box-shadow:0 0 0 999px rgba(0,0,0,.3);
     }
     .row { display:flex; gap:8px; margin-top:10px; }
     input[type=text] {
-      flex:1; border:0; border-radius:12px; padding:12px 14px; font-size:16px; background:#1a3b33; color:var(--paper);
+      flex:1; border:0; border-radius:12px; padding:13px 14px; font-size:16px; background:var(--card); color:var(--paper);
     }
     button {
-      border:0; border-radius:12px; padding:12px 14px; font-weight:800; font-size:14px; cursor:pointer;
+      border:0; border-radius:12px; padding:13px 14px; font-weight:800; font-size:15px; cursor:pointer;
     }
     .gold { background:var(--gold); color:var(--bg); }
-    .ghost { background:#1a3b33; color:var(--paper); }
-    #status { min-height:20px; margin-top:8px; font-size:13px; color:var(--gold); }
-    #reader { display:none; }
+    .ghost { background:var(--card); color:var(--paper); }
+    #btnScan { width:100%; margin-top:10px; font-size:16px; }
+    #status { min-height:22px; margin-top:8px; font-size:13px; color:var(--gold); white-space:pre-wrap; }
+    #hasil { display:none; margin-top:8px; padding:10px 12px; background:var(--card); border-radius:12px; font-weight:800; word-break:break-all; }
   </style>
 </head>
 <body>
   <h1>Scan barcode</h1>
-  <p class="hint">Arahkan kamera ke barcode, atau ketik angkanya lalu Kirim.</p>
+  <p class="hint">Ketuk Scan kamera, atau ketik angkanya. Jika kamera ditolak, pilih Ambil foto.</p>
   <div id="videoWrap">
     <video id="vid" playsinline muted autoplay></video>
     <canvas id="cv"></canvas>
-    <div class="frame"></div>
     <div id="reader"></div>
+    <div class="frame"></div>
+  </div>
+  <button class="gold" type="button" id="btnScan">Scan kamera</button>
+  <div class="row">
+    <button class="ghost" type="button" id="btnFoto" style="flex:1">Ambil foto</button>
+    <button class="ghost" type="button" id="btnLewat" style="flex:1">Tanpa barcode</button>
   </div>
   <div class="row">
     <input id="kode" type="text" inputmode="numeric" placeholder="Ketik barcode…" autocomplete="off">
     <button class="gold" type="button" id="btnKirim">Kirim</button>
   </div>
-  <div class="row">
-    <button class="ghost" type="button" id="btnCam" style="flex:1">Buka kamera</button>
-    <button class="ghost" type="button" id="btnLewat" style="flex:1">Tanpa barcode</button>
-  </div>
   <p id="status"></p>
+  <div id="hasil"></div>
+  <input id="fileCam" type="file" accept="image/*" capture="environment" style="display:none">
+  <script src="html5-qrcode.min.js"></script>
   <script>
     (function () {
       var tg = window.Telegram && window.Telegram.WebApp;
-      if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
-      var status = document.getElementById('status');
+      var inTg = false;
+      if (tg) {
+        try { tg.ready(); tg.expand(); } catch (e) {}
+        inTg = !!(tg.initData || (tg.initDataUnsafe && (tg.initDataUnsafe.user || tg.initDataUnsafe.query_id)));
+      }
+      var statusEl = document.getElementById('status');
       var kode = document.getElementById('kode');
       var vid = document.getElementById('vid');
       var cv = document.getElementById('cv');
-      var stream = null, jalan = false, kirimSudah = false;
+      var fileCam = document.getElementById('fileCam');
+      var hasil = document.getElementById('hasil');
+      var stream = null, jalan = false, kirimSudah = false, html5 = null;
 
-      function setStatus(t) { status.textContent = t || ''; }
+      function setStatus(t) { statusEl.textContent = t || ''; }
+
+      function makeDetector() {
+        if (!window.BarcodeDetector) return null;
+        try { return new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'qr_code', 'upc_a', 'upc_e'] }); }
+        catch (e) {}
+        try { return new BarcodeDetector(); }
+        catch (e2) { return null; }
+      }
 
       function kirim(val) {
         if (kirimSudah) return;
         val = String(val == null ? '' : val).trim();
+        if (!val) val = '-';
         kirimSudah = true;
         jalan = false;
-        stopCam();
+        stopAll();
         try { if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
-        if (tg && tg.sendData) {
-          try { tg.sendData(JSON.stringify({ barcode: val })); } catch (e) { try { tg.sendData(val || '-'); } catch (e2) {} }
-          try { tg.close(); } catch (e) {}
-          setStatus(val ? ('Terkirim: ' + val) : 'Tanpa barcode');
-        } else {
-          kode.value = val;
-          setStatus(val ? ('Hasil: ' + val + ' — buka dari tombol Scan di Telegram agar terkirim ke bot') : 'Tanpa barcode');
-          kirimSudah = false;
+        hasil.style.display = 'block';
+        hasil.textContent = val === '-' ? 'Tanpa barcode' : val;
+        if (inTg && tg && typeof tg.sendData === 'function') {
+          try {
+            tg.sendData(val);
+            setStatus('Terkirim ke bot');
+            try { tg.close(); } catch (e) {}
+            return;
+          } catch (e) {
+            setStatus('Telegram menolak kirim otomatis. Salin kode ini, tempel di chat bot.');
+            kirimSudah = false;
+            return;
+          }
         }
+        kode.value = val === '-' ? '' : val;
+        setStatus(inTg ? 'Salin kode, tempel di chat bot.' : 'Buka halaman ini dari tombol Scan kamera di Telegram.');
+        kirimSudah = false;
       }
 
-      function stopCam() {
+      function stopAll() {
+        jalan = false;
+        try { if (html5 && html5.stop) html5.stop(); } catch (e) {}
+        html5 = null;
         try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
         stream = null;
       }
 
-      function nativeLoop() {
-        if (!jalan || !window.BarcodeDetector) return;
-        var det = nativeLoop._det;
-        if (!det) {
-          try { det = nativeLoop._det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'qr_code', 'codabar'] }); }
-          catch (e) { return; }
-        }
+      function nativeLoop(det) {
+        if (!jalan || !det) return;
         var w = vid.videoWidth, h = vid.videoHeight;
-        if (!w) { requestAnimationFrame(nativeLoop); return; }
+        if (!w) { requestAnimationFrame(function () { nativeLoop(det); }); return; }
         cv.width = w; cv.height = h;
         var ctx = cv.getContext('2d');
         ctx.drawImage(vid, 0, 0, w, h);
         det.detect(cv).then(function (codes) {
           if (!jalan) return;
           if (codes && codes[0] && codes[0].rawValue) { kirim(codes[0].rawValue); return; }
-          requestAnimationFrame(nativeLoop);
-        }).catch(function () { if (jalan) requestAnimationFrame(nativeLoop); });
+          requestAnimationFrame(function () { nativeLoop(det); });
+        }).catch(function () {
+          if (jalan) requestAnimationFrame(function () { nativeLoop(det); });
+        });
       }
 
-      function startHtml5() {
-        if (!window.Html5Qrcode) { setStatus('Kamera tidak bisa baca barcode. Ketik angkanya.'); return; }
+      function startHtml5Live() {
+        if (!window.Html5Qrcode) { fileCam.click(); return; }
         try {
           vid.style.display = 'none';
           var box = document.getElementById('reader');
           box.style.display = 'block';
-          box.style.position = 'absolute';
-          box.style.inset = '0';
-          var qr = new Html5Qrcode('reader');
-          qr.start({ facingMode: 'environment' }, { fps: 12, qrbox: function (w, h) { var s = Math.floor(Math.min(w, h) * 0.7); return { width: s, height: Math.floor(s * 0.45); }; } },
-            function (txt) { try { qr.stop(); } catch (e) {} kirim(txt); },
+          html5 = new Html5Qrcode('reader');
+          html5.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: function (w, h) { var s = Math.floor(Math.min(w, h) * 0.72); return { width: s, height: Math.floor(s * 0.42); }; } },
+            function (txt) { kirim(txt); },
             function () {}
-          ).catch(function () { setStatus('Izin kamera ditolak. Ketik barcode.'); });
-        } catch (e) { setStatus('Kamera gagal. Ketik barcode.'); }
+          ).then(function () { setStatus('Arahkan ke barcode…'); })
+           .catch(function () { setStatus('Izin kamera ditolak. Ketuk Ambil foto.'); fileCam.click(); });
+        } catch (e) {
+          setStatus('Kamera gagal. Ketuk Ambil foto atau ketik.');
+          fileCam.click();
+        }
       }
 
       function startCam() {
-        setStatus('Menyalakan kamera…');
+        stopAll();
         jalan = true;
-        var constraints = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } };
+        setStatus('Menyalakan kamera…');
         var media = navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-        if (!media) { setStatus('Kamera tidak tersedia. Ketik barcode.'); return; }
-        media.call(navigator.mediaDevices, constraints).then(function (s) {
+        if (!media) { setStatus('Kamera live tidak ada. Ambil foto.'); fileCam.click(); return; }
+        media.call(navigator.mediaDevices, { audio: false, video: { facingMode: { ideal: 'environment' } } }).then(function (s) {
           stream = s;
+          vid.style.display = 'block';
           vid.srcObject = s;
           return vid.play();
         }).then(function () {
           setStatus('Arahkan ke barcode…');
-          if (window.BarcodeDetector) nativeLoop();
-          else startHtml5();
+          var det = makeDetector();
+          if (det) nativeLoop(det);
+          else {
+            stopAll();
+            jalan = true;
+            startHtml5Live();
+          }
         }).catch(function () {
-          setStatus('Izin kamera ditolak. Ketik barcode.');
+          setStatus('Izin kamera ditolak. Ketuk Ambil foto.');
+          fileCam.click();
         });
       }
 
+      function scanBlob(file) {
+        if (!file) return;
+        setStatus('Membaca foto…');
+        var det = makeDetector();
+        if (det && typeof createImageBitmap === 'function') {
+          createImageBitmap(file).then(function (bmp) {
+            return det.detect(bmp).then(function (codes) {
+              if (codes && codes[0] && codes[0].rawValue) { kirim(codes[0].rawValue); return; }
+              scanFileHtml5(file);
+            });
+          }).catch(function () { scanFileHtml5(file); });
+          return;
+        }
+        scanFileHtml5(file);
+      }
+
+      function scanFileHtml5(file) {
+        if (!window.Html5Qrcode) { setStatus('Tidak terbaca. Ketik angkanya.'); return; }
+        try {
+          var box = document.getElementById('reader');
+          box.style.display = 'block';
+          var qr = new Html5Qrcode('reader');
+          qr.scanFile(file, true).then(function (txt) {
+            try { qr.clear(); } catch (e) {}
+            kirim(txt);
+          }).catch(function () {
+            setStatus('Barcode tidak terbaca. Ketik angkanya, lalu Kirim.');
+          });
+        } catch (e) {
+          setStatus('Tidak terbaca. Ketik angkanya.');
+        }
+      }
+
+      function ensureLib(thenFn) {
+        if (window.Html5Qrcode || window.BarcodeDetector) { thenFn(); return; }
+        var s = document.createElement('script');
+        s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+        s.onload = thenFn;
+        s.onerror = thenFn;
+        document.head.appendChild(s);
+      }
+
+      document.getElementById('btnScan').onclick = function () { ensureLib(startCam); };
+      document.getElementById('btnFoto').onclick = function () { fileCam.click(); };
+      document.getElementById('btnLewat').onclick = function () { kirim('-'); };
       document.getElementById('btnKirim').onclick = function () {
         var v = kode.value.trim();
-        if (!v) { setStatus('Isi barcode atau ketuk Tanpa barcode'); return; }
+        if (!v) { setStatus('Isi barcode, scan, atau Tanpa barcode'); return; }
         kirim(v);
       };
-      document.getElementById('btnLewat').onclick = function () { kirim('-'); };
-      document.getElementById('btnCam').onclick = function () { stopCam(); startCam(); };
       kode.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); document.getElementById('btnKirim').click(); }
       });
+      fileCam.addEventListener('change', function () {
+        var f = fileCam.files && fileCam.files[0];
+        fileCam.value = '';
+        if (f) ensureLib(function () { scanBlob(f); });
+      });
 
-      function boot() {
-        if (!window.BarcodeDetector) {
-          var s = document.createElement('script');
-          s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
-          s.onload = startCam;
-          s.onerror = function () { setStatus('Ketik barcode di kolom, lalu Kirim.'); };
-          document.head.appendChild(s);
-        } else startCam();
+      if (!window.Html5Qrcode) {
+        var s = document.createElement('script');
+        s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+        document.head.appendChild(s);
       }
-      if (document.readyState === 'complete') boot();
-      else window.addEventListener('load', boot);
+      setStatus(inTg ? 'Ketuk Scan kamera atau Ambil foto.' : 'Ketuk Scan kamera. Dari Telegram, buka lewat tombol Scan kamera.');
     })();
   </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6471a789b983da1',t:'MTc5NjM0ODQzMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6471a789b983da1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a647a6f1ab581c4f',t:'MTc5NjM1NDE4Mw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a647a6f1ab581c4f',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
