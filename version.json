@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.78",
+  "version": "2026.09.06.79",
   "tanggal": "2026-09-12",
-  "catatan": "Stok: filter qty (= < ≤ > ≥), supplier, kategori, jenis."
+  "catatan": "Telegram: bot jalan tanpa kasir dibuka, respon cepat, barcode ketik atau scan kamera."
 }
