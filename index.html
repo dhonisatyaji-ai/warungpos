@@ -284,6 +284,8 @@ td.col-aksi .btn{white-space:nowrap}
 
 #view-laporan td.col-produk{white-space:normal;min-width:140px;max-width:280px}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.stok-filter{margin-top:-4px}
+.stok-filter select,.stok-filter input{max-width:200px;margin:0}
 .right{margin-left:auto}
 .pill{padding:3px 8px;border-radius:999px;font-size:11px;font-weight:800}
 .pill-ok{background:#dcfce7;color:#166534}
@@ -674,6 +676,20 @@ html.has-session .boot-splash:not(.hide){display:grid}
         <button class="btn-sm cat" id="btnStokLow" onclick="toggleStokLow()">Stok menipis</button>
         <button class="btn-ghost" type="button" onclick="bukaGabungProduk()">Gabungkan</button>
         <button class="btn right" onclick="openProduk()">+ Produk baru</button>
+      </div>
+      <div class="toolbar stok-filter">
+        <select id="stokFilterQtyOp" onchange="renderStok()">
+          <option value="">Stok: semua</option>
+          <option value="eq">Stok =</option>
+          <option value="lt">Stok &lt;</option>
+          <option value="lte">Stok ≤</option>
+          <option value="gt">Stok &gt;</option>
+          <option value="gte">Stok ≥</option>
+        </select>
+        <input id="stokFilterQtyN" type="number" step="any" min="0" placeholder="n" oninput="renderStok()" style="width:88px">
+        <select id="stokFilterKat" onchange="renderStok()"></select>
+        <select id="stokFilterJenis" onchange="renderStok()"></select>
+        <select id="stokFilterSup" onchange="renderStok()"></select>
       </div>
       <div id="stokProdukBox">
         <div class="dash" id="stokDash"></div>
@@ -1138,7 +1154,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
 
 <script>
 /* ================= CONFIG & STATE ================= */
-const APP_VERSION = '2026.09.06.77';
+const APP_VERSION = '2026.09.06.78';
 const CONFIG = { SB_URL: '', SB_KEY: '', GAS_URL: '', UPDATE_REPO: 'dhonisatyaji-ai/warungpos' };
 function readSb(){
   var url = ((document.getElementById('loginSbUrl')||{}).value || (document.getElementById('setSbUrl')||{}).value || localStorage.getItem('warungpos_sb_url') || window.WARUNGPOS_SB_URL || CONFIG.SB_URL || '').trim();
@@ -2685,7 +2701,7 @@ function showView(name){
   if(STATE.user) saveSession();
   if(name==='dash') renderDashboard();
   if(name==='kasir'){ renderProdukKasir(); renderPelangganSelect(true); renderCart(); renderDraftBar(); refreshDash(); isiPanelBayarKasir(); bindKasirFokus(); setTimeout(fokusPelangganKasir, 40); try{ sinkronTokoSekarang(); }catch(e){} }
-  if(name==='stok') renderStok();
+  if(name==='stok'){ isiFilterStok(); renderStok(); }
   if(name==='opname') renderOpname();
   if(name==='beli') renderBeliForm();
   if(name==='hutang') renderHutang();
@@ -4329,19 +4345,57 @@ function toggleStokLow(){
   var b=document.getElementById('btnStokLow'); if(b) b.classList.toggle('active', !!STATE.stokLow);
   renderStok();
 }
+function isiFilterStok(){
+  function fill(id, rows, allLabel){
+    var el=document.getElementById(id); if(!el) return;
+    var cur=el.value;
+    var html='<option value="">'+allLabel+'</option>';
+    (rows||[]).filter(function(x){ return Number(x.aktif)!==0; }).forEach(function(x){
+      html+='<option value="'+esc(x.id)+'">'+esc(x.nama)+'</option>';
+    });
+    el.innerHTML=html;
+    if(cur){
+      for(var i=0;i<el.options.length;i++){ if(el.options[i].value===cur){ el.value=cur; break; } }
+    }
+  }
+  fill('stokFilterKat', STATE.data.kategori, 'Semua kategori');
+  fill('stokFilterJenis', STATE.data.jenis, 'Semua jenis');
+  fill('stokFilterSup', typeof supplierAktifUnik==='function'?supplierAktifUnik():STATE.data.supplier, 'Semua supplier');
+}
+function stokQtyCocok(stok, op, n){
+  if(!op) return true;
+  if(n==='' || n==null) return true;
+  var s=num(stok), v=num(n);
+  if(op==='eq') return Math.abs(s-v)<1e-9;
+  if(op==='lt') return s<v-1e-9;
+  if(op==='lte') return s<=v+1e-9;
+  if(op==='gt') return s>v+1e-9;
+  if(op==='gte') return s>=v-1e-9;
+  return true;
+}
 function renderStok(){
   const q=(document.getElementById('cariStok')&&document.getElementById('cariStok').value||'').toLowerCase();
+  const op=(document.getElementById('stokFilterQtyOp')||{}).value||'';
+  const nRaw=(document.getElementById('stokFilterQtyN')||{}).value;
+  const kat=(document.getElementById('stokFilterKat')||{}).value||'';
+  const jen=(document.getElementById('stokFilterJenis')||{}).value||'';
+  const sup=(document.getElementById('stokFilterSup')||{}).value||'';
   const aktif=STATE.data.produk.filter(p=>Number(p.aktif)!==0);
   const menipis=aktif.filter(p=>num(p.stok)<=num(p.stok_min)).length;
-  const dash=document.getElementById('stokDash');
-  if(dash) dash.innerHTML='<div class="dstat"><span>Produk aktif</span><b>'+aktif.length+'</b></div><div class="dstat"><span>Stok menipis</span><b>'+menipis+'</b></div><div class="dstat"><span>Nilai stok (HPP)</span><b>'+rp(aktif.reduce((s,p)=>s+num(p.stok)*num(p.harga_beli),0))+'</b></div>';
-  const body=document.getElementById('stokBody'); if(!body) return;
-  body.innerHTML=aktif.filter(p=>{
+  const daftar=aktif.filter(function(p){
     const low=num(p.stok)<=num(p.stok_min);
     if(STATE.stokLow && !low) return false;
+    if(kat && String(p.kategori_id||'')!==String(kat)) return false;
+    if(jen && String(p.jenis_id||'')!==String(jen)) return false;
+    if(sup && String(p.supplier_id||'')!==String(sup)) return false;
+    if(!stokQtyCocok(p.stok, op, nRaw)) return false;
     if(!q) return true;
     return (p.nama+' '+p.sku+' '+(p.barcode||'')).toLowerCase().indexOf(q)!==-1;
-  }).map(p=>{
+  });
+  const dash=document.getElementById('stokDash');
+  if(dash) dash.innerHTML='<div class="dstat"><span>Produk aktif</span><b>'+aktif.length+'</b></div><div class="dstat"><span>Ditampilkan</span><b>'+daftar.length+'</b></div><div class="dstat"><span>Stok menipis</span><b>'+menipis+'</b></div><div class="dstat"><span>Nilai stok (HPP)</span><b>'+rp(daftar.reduce(function(s,p){ return s+num(p.stok)*num(p.harga_beli); },0))+'</b></div>';
+  const body=document.getElementById('stokBody'); if(!body) return;
+  body.innerHTML=daftar.map(p=>{
     const j=find(STATE.data.jenis,p.jenis_id)||{}; const k=find(STATE.data.kategori,p.kategori_id)||{};
     const low=num(p.stok)<=num(p.stok_min);
     return '<tr><td>'+esc(p.sku)+'</td><td>'+esc(p.barcode||'-')+'</td><td>'+esc(p.nama)+'</td><td>'+esc(j.nama||'')+'</td><td>'+esc(k.nama||'')+'</td><td>'+rp(p.harga_jual)+'</td><td>'+(num(p.harga_dingin)?rp(p.harga_dingin):'-')+'</td><td class="'+(low?'danger-txt':'')+'">'+fmtQty(p.stok,p.satuan)+'</td><td>'+
@@ -7423,6 +7477,6 @@ try{ gabungSupplierDuplikat(); }catch(e){}
   }catch(e){}
 })();
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6421c0af954ce8d',t:'MTc5NjI5NjA2NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6421c0af954ce8d',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-</body>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a64701f56b96f90c',t:'MTc5NjM0NzQyNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a64701f56b96f90c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
