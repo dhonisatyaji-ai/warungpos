@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.77",
+  "version": "2026.09.06.78",
   "tanggal": "2026-09-12",
-  "catatan": "APK buka github.io; login cloud gagal tetap masuk lokal."
+  "catatan": "Stok: filter qty (= < ≤ > ≥), supplier, kategori, jenis."
 }
