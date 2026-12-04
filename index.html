@@ -1085,12 +1085,12 @@ html.has-session .boot-splash:not(.hide){display:grid}
         <input id="setGasUrl" placeholder="Kosongkan jika pakai GitHub + data lokal/Supabase" autocomplete="off">
         <hr style="border:0;border-top:1px dashed var(--line);margin:16px 0">
         <h3 style="margin:0 0 6px;font-size:16px">Telegram — input produk</h3>
-        <p class="hint">Bot menanyakan bergiliran: nama, barcode, satuan, kategori, supplier, harga beli, harga jual, tambah qty. Jawaban masuk langsung ke master produk WarungPOS.</p>
-        <p class="hint">Produk Telegram masuk ke Supabase. Jangan pakai URL /exec kasir lama.<br>
-        1. script.google.com → <b>proyek baru</b> → tempel file <b>telegram-gas.gs</b> ke Code.gs → Simpan.<br>
-        2. Terapkan → Deployment baru → Web app → Saya / Siapa saja → Terapkan. Salin URL /exec.<br>
-        3. Tempel URL itu di kolom Apps Script, isi token, Izinkan dari HP, Hubungkan.<br>
-        4. Di Telegram kirim /baru sampai YA. Bot harus membalas; jika tidak, URL masih salah.</p>
+        <p class="hint">Bot menanyakan bergiliran: nama, barcode, satuan, kategori, supplier, harga beli, harga jual, tambah qty. Jawaban masuk langsung ke master produk WarungPOS. Kasir tidak perlu dibuka — bot jalan di Google.</p>
+        <p class="hint">Barcode: ketik angkanya, atau tombol Scan kamera (HP/tablet). Jangan pakai URL /exec kasir lama.<br>
+        1. script.google.com → <b>proyek baru</b> (atau yang sudah Telegram) → tempel <b>telegram-gas.gs</b> ke Code.gs → Simpan.<br>
+        2. Deploy: jika URL /exec sudah ada, Kelola deployment → pensil → Versi baru. Jangan Deployment baru (URL berubah).<br>
+        3. Tempel URL /exec di kolom Apps Script, isi token, Izinkan dari HP, Hubungkan.<br>
+        4. Upload juga <b>scan.html</b> ke GitHub (bareng index.html). Di Telegram kirim /baru sampai YA.</p>
         <label class="fld">Token bot</label>
         <input id="setTgToken" placeholder="123456:ABC..." autocomplete="off">
         <label class="fld">Yang diizinkan input</label>
@@ -1154,7 +1154,7 @@ html.has-session .boot-splash:not(.hide){display:grid}
 
 <script>
 /* ================= CONFIG & STATE ================= */
-const APP_VERSION = '2026.09.06.78';
+const APP_VERSION = '2026.09.06.79';
 const CONFIG = { SB_URL: '', SB_KEY: '', GAS_URL: '', UPDATE_REPO: 'dhonisatyaji-ai/warungpos' };
 function readSb(){
   var url = ((document.getElementById('loginSbUrl')||{}).value || (document.getElementById('setSbUrl')||{}).value || localStorage.getItem('warungpos_sb_url') || window.WARUNGPOS_SB_URL || CONFIG.SB_URL || '').trim();
@@ -1494,7 +1494,7 @@ async function tesTelegramServer(){
   try{
     var r=await gasJsonp('ping', {}, 15000);
     if(r && r.telegram){
-      tampilStatusTelegram('Server Telegram siap. Lanjut Izinkan dari HP, lalu Hubungkan.');
+      tampilStatusTelegram('Server Telegram siap. Lanjut Izinkan dari HP, lalu Hubungkan. Bot tetap jalan meski kasir ditutup.');
       toast('Server Telegram siap');
     } else {
       var msg='URL ini masih Code.gs lama. Buat proyek BARU, tempel telegram-gas.gs, Deploy, tempel URL /exec yang baru.';
@@ -1556,17 +1556,25 @@ async function hubungkanTelegram(){
   }catch(e){}
   tampilStatusTelegram('Menghubungkan…');
   try{
+    var scanUrl='https://dhonisatyaji-ai.github.io/warungpos/scan.html';
+    try{
+      var loc=location.href.split('#')[0].split('?')[0];
+      if(/https:\/\//i.test(loc) && loc.indexOf('script.google')<0 && loc.indexOf('localhost')<0){
+        scanUrl=loc.replace(/index\.html$/i,'').replace(/\/?$/,'/')+'scan.html';
+      }
+    }catch(e){}
     var r=await gasJsonp('telegramSetup', {
       token: token,
       allow: allow,
       sb_url: CONFIG.SB_URL||'',
-      sb_key: CONFIG.SB_KEY||''
+      sb_key: CONFIG.SB_KEY||'',
+      scan_url: scanUrl
     }, 30000);
     var bot=(r&&r.bot)||'';
     try{ if(bot) localStorage.setItem('warungpos_tg_bot', bot); }catch(e){}
     tampilStatusTelegram();
     mulaiPantauTelegram();
-    toast(bot?('Telegram terhubung @'+bot+' · kirim /baru'):'Telegram terhubung. Kirim /baru ke bot.');
+    toast(bot?('Telegram terhubung @'+bot+' · /baru. Bot jalan meski kasir ditutup.'):'Telegram terhubung. Kirim /baru. Bot jalan meski kasir ditutup.');
   }catch(e){
     var msg=pesanErrorTelegram(e);
     tampilStatusTelegram(msg);
@@ -7477,6 +7485,6 @@ try{ gabungSupplierDuplikat(); }catch(e){}
   }catch(e){}
 })();
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a64701f56b96f90c',t:'MTc5NjM0NzQyNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a64701f56b96f90c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6471ab47bdb3da1',t:'MTc5NjM0ODQzOQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6471ab47bdb3da1',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
