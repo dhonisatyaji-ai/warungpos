@@ -1,5 +1,5 @@
 {
-  "version": "2026.09.06.79",
+  "version": "2026.09.06.81",
   "tanggal": "2026-09-12",
-  "catatan": "Telegram: bot jalan tanpa kasir dibuka, respon cepat, barcode ketik atau scan kamera."
+  "catatan": "Telegram bot 24 jam: pemicu Google harus Izinkan (bukan hanya saat kasir terbuka)."
 }
